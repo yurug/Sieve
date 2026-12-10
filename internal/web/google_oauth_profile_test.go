@@ -65,16 +65,40 @@ func profileTestServer(t *testing.T) (*Server, *testenv.Env) {
 	return s, env
 }
 
+// The closed gmail profile requests read and compose, never gmail.modify (VPA ENG-958). Literal here so a
+// change to the production list cannot silently move what these tests expect.
+const (
+	testGmailReadonly = "https://www.googleapis.com/auth/gmail.readonly"
+	testGmailCompose  = "https://www.googleapis.com/auth/gmail.compose"
+	testGmailModify   = "https://www.googleapis.com/auth/gmail.modify"
+	testGmailPair     = testGmailReadonly + " " + testGmailCompose
+)
+
+func TestGoogleGmailProfileRequestsReadonlyAndCompose(t *testing.T) {
+	got := googleOAuthScopesFor(googleProfileGmail)
+	if strings.Join(got, " ") != testGmailPair {
+		t.Fatalf("gmail profile scopes=%v, want %s", got, testGmailPair)
+	}
+	for _, scope := range googleOAuthScopesFor(googleProfileGmail) {
+		if scope == testGmailModify {
+			t.Error("gmail profile still requests gmail.modify")
+		}
+	}
+}
+
 func TestGoogleGrantedScopesProvenance(t *testing.T) {
-	required := []string{gmailModifyScope}
+	required := strings.Fields(testGmailPair)
 	for _, tc := range []struct {
 		name, scope, source string
 		ok                  bool
 	}{
 		{"omitted means requested", "", "request", true},
-		{"token exact", gmailModifyScope, "token", true},
-		{"partial", "https://www.googleapis.com/auth/gmail.readonly", "", false},
-		{"old broader grant", gmailModifyScope + " https://www.googleapis.com/auth/drive", "token", true},
+		{"token exact", testGmailPair, "token", true},
+		{"token exact, other order", testGmailCompose + " " + testGmailReadonly, "token", true},
+		{"partial: readonly only", testGmailReadonly, "", false},
+		{"partial: compose only", testGmailCompose, "", false},
+		{"old modify grant alone", testGmailModify, "", false},
+		{"old broader grant", testGmailPair + " " + testGmailModify + " https://www.googleapis.com/auth/drive", "token", true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			tok := &oauth2.Token{AccessToken: "access"}
@@ -88,7 +112,7 @@ func TestGoogleGrantedScopesProvenance(t *testing.T) {
 			if tc.ok && (source != tc.source || len(scopes) != len(strings.Fields(tc.scope)) && tc.scope != "") {
 				t.Errorf("source=%q scopes=%v", source, scopes)
 			}
-			if tc.scope == "" && (source != "request" || len(scopes) != 1 || scopes[0] != gmailModifyScope) {
+			if tc.scope == "" && (source != "request" || strings.Join(scopes, " ") != testGmailPair) {
 				t.Errorf("omitted-scope provenance=%q scopes=%v", source, scopes)
 			}
 		})
@@ -101,8 +125,10 @@ func TestGoogleOAuthProfileCallbackDurability(t *testing.T) {
 		accepted    bool
 	}{
 		{"omitted scope", "", true},
-		{"reduced grant", "https://www.googleapis.com/auth/gmail.readonly", false},
-		{"broader existing grant", gmailModifyScope + " https://www.googleapis.com/auth/drive", true},
+		{"compose unticked", testGmailReadonly, false},
+		{"readonly unticked", testGmailCompose, false},
+		{"previous modify grant only", testGmailModify, false},
+		{"broader existing grant", testGmailPair + " https://www.googleapis.com/auth/drive", true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			s, env := profileTestServer(t)
@@ -151,7 +177,7 @@ func TestGoogleOAuthProfileCallbackDurability(t *testing.T) {
 
 func TestGoogleLegacyGeneralPartialGrantRemainsAccepted(t *testing.T) {
 	s, env := profileTestServer(t)
-	mockGoogle(t, gmailModifyScope, "legacy-refresh", "owner@example.com")
+	mockGoogle(t, testGmailModify, "legacy-refresh", "owner@example.com")
 	s.googleProfileLookup = func(_ *oauth2.Config, _ *oauth2.Token) (string, error) { return "owner@example.com", nil }
 	add := profilePost(t, s, env, "/connections/add", url.Values{
 		"id": {"legacy"}, "connector_type": {"google"}, "display_name": {"Legacy"},
