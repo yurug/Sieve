@@ -10,7 +10,8 @@ import (
 const (
 	googleProfileGeneral = "general"
 	googleProfileGmail   = "gmail"
-	gmailModifyScope     = "https://www.googleapis.com/auth/gmail.modify"
+	gmailReadonlyScope   = "https://www.googleapis.com/auth/gmail.readonly"
+	gmailComposeScope    = "https://www.googleapis.com/auth/gmail.compose"
 )
 
 // An omitted profile is the historical, six-service Sieve connection. It is
@@ -26,9 +27,12 @@ func googleOAuthProfile(raw string) (string, error) {
 	}
 }
 
+// The gmail profile reads and searches mail (gmail.readonly) and drafts and sends
+// approved messages (gmail.compose); it never asks for gmail.modify (labels,
+// archive, trash), which VPA does not use (VPA ENG-958). The callback requires both.
 func googleOAuthScopesFor(profile string) []string {
 	if profile == googleProfileGmail {
-		return []string{gmailModifyScope}
+		return []string{gmailReadonlyScope, gmailComposeScope}
 	}
 	return append([]string(nil), googleOAuthScopes...)
 }
