@@ -52,6 +52,9 @@ const (
 // ErrUpstreamIdle is the cause recorded when the upstream sent no byte for Limits.Idle.
 var ErrUpstreamIdle = errors.New("http_proxy: upstream idle timeout")
 
+// ErrDelivery means the caller stopped receiving bytes. It says nothing about upstream completeness.
+var ErrDelivery = errors.New("downstream delivery failed")
+
 // ErrUpstreamBodyCut wraps any failure while relaying the body after the status line was
 // written. The router must abort the response (panic(http.ErrAbortHandler)) on it.
 var ErrUpstreamBodyCut = errors.New("http_proxy: response body cut after headers")
@@ -148,10 +151,10 @@ func copyFlushing(w http.ResponseWriter, body io.Reader) error {
 		n, rerr := body.Read(buf)
 		if n > 0 {
 			if _, werr := w.Write(buf[:n]); werr != nil {
-				return fmt.Errorf("write to client: %w", werr)
+				return fmt.Errorf("%w: write to client: %w", ErrDelivery, werr)
 			}
 			if ferr := rc.Flush(); ferr != nil && !errors.Is(ferr, http.ErrNotSupported) {
-				return fmt.Errorf("flush to client: %w", ferr)
+				return fmt.Errorf("%w: flush to client: %w", ErrDelivery, ferr)
 			}
 		}
 		if rerr == io.EOF {

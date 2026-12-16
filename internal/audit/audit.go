@@ -334,7 +334,7 @@ func (l *Logger) Count(filter *ListFilter) (int, error) {
 // Cleanup deletes audit log entries older than retentionDays.
 func (l *Logger) Cleanup(retentionDays int) (int64, error) {
 	result, err := l.db.Exec(
-		"DELETE FROM audit_log WHERE timestamp < datetime('now', ?)",
+		"DELETE FROM audit_log WHERE timestamp <= datetime('now', ?)",
 		fmt.Sprintf("-%d days", retentionDays),
 	)
 	if err != nil {

@@ -907,6 +907,10 @@ func (rt *Router) handleProxy(w http.ResponseWriter, r *http.Request) {
 	}
 
 	filterSummary, queryOverridden, err := proxy.ProxyHTTP(w, r, proxyPath, decision.Filters)
+	if errors.Is(err, httpproxy.ErrDelivery) {
+		rt.logAudit(tok, connID, operation, nil, "http_proxy.delivery_failed", "", time.Since(start).Milliseconds())
+		panic(http.ErrAbortHandler)
+	}
 	if errors.Is(err, httpproxy.ErrUpstreamBodyCut) {
 		// The status line already went out: abort the response so the agent sees a broken
 		// stream (no terminating chunk / RST_STREAM), never a clean end (VPA-X01 fork).
@@ -938,7 +942,7 @@ func (rt *Router) handleProxy(w http.ResponseWriter, r *http.Request) {
 
 // logAudit is a helper that logs to the audit logger, ignoring errors.
 func (rt *Router) logAudit(tok *tokens.Token, connID, operation string, params map[string]any, policyResult, responseSummary string, durationMs int64) {
-	_ = rt.audit.Log(&audit.LogRequest{
+	_ = rt.audit.LogCall(audit.LogRequest{
 		TokenID:         tok.ID,
 		TokenName:       tok.Name,
 		ConnectionID:    connID,

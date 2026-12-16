@@ -789,7 +789,7 @@ func buildInputSchema(op connector.OperationDef, multiConn bool) map[string]any 
 
 // logAudit writes an entry to the audit log, ignoring errors.
 func (s *Server) logAudit(tok *tokens.Token, connID, operation string, params map[string]any, policyResult, responseSummary string, durationMs int64) {
-	_ = s.audit.Log(&audit.LogRequest{
+	_ = s.audit.LogCall(audit.LogRequest{
 		TokenID:         tok.ID,
 		TokenName:       tok.Name,
 		ConnectionID:    connID,

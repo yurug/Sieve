@@ -543,6 +543,8 @@ func run(dbPath, webAddr, apiAddr string, setup bool, googleCredsPath string, oa
 		approvalQ.SetWebhookURL(approvalWebhookURL)
 	}
 	auditLog := audit.NewLogger(db)
+	stopRetention := auditLog.StartRetention()
+	defer stopRetention()
 	settingsSvc := settings.NewService(db)
 
 	scriptgenSvc := scriptgen.NewService(connSvc, settingsSvc)

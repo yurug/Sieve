@@ -24,7 +24,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"log"
 	"net/http"
 	"net/netip"
 	"net/url"
@@ -777,7 +776,12 @@ func (p *ProxyConnector) ProxyHTTP(w http.ResponseWriter, r *http.Request, proxy
 
 	resp, err := p.do(proxyReq)
 	if err != nil {
-		http.Error(w, "proxy request failed: "+err.Error(), http.StatusBadGateway)
+		// Preserve the timeout category without echoing url.Error's full URL.
+		message := "proxy request failed"
+		if errors.Is(err, context.DeadlineExceeded) {
+			message += ": timeout awaiting response headers"
+		}
+		http.Error(w, message, http.StatusBadGateway)
 		return "", false, fmt.Errorf("upstream request: %w", err)
 	}
 	defer resp.Body.Close()
@@ -795,7 +799,9 @@ func (p *ProxyConnector) ProxyHTTP(w http.ResponseWriter, r *http.Request, proxy
 		// The status line is out, so a failure now cannot become a 502: it must reach the agent
 		// as a BROKEN response (the router aborts on ErrUpstreamBodyCut), never a clean EOF.
 		if err := copyFlushing(w, resp.Body); err != nil {
-			log.Printf("http_proxy: %s %s: body relay failed after headers, aborting the response: %v", r.Method, cleaned, err)
+			if errors.Is(err, ErrDelivery) || r.Context().Err() != nil {
+				return "", overridden, ErrDelivery
+			}
 			return "", overridden, fmt.Errorf("%w: %v", ErrUpstreamBodyCut, err)
 		}
 		return "", overridden, nil
