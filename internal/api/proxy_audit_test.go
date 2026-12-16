@@ -19,8 +19,12 @@ type disconnectedWriter struct{ *httptest.ResponseRecorder }
 
 func (disconnectedWriter) FlushError() error { return context.Canceled }
 
+type failedWriter struct{ *httptest.ResponseRecorder }
+
+func (failedWriter) Write([]byte) (int, error) { return 0, context.Canceled }
+
 func TestProxyAudit(t *testing.T) {
-	for scenario, result := range map[string]string{"cancel": "bad_request", "timeout": "bad_request", "complete": "proxied", "disconnect": "http_proxy.delivery_failed"} {
+	for scenario, result := range map[string]string{"cancel": "bad_request", "timeout": "bad_request", "complete": "proxied", "disconnect": "http_proxy.delivery_failed", "filtered": "http_proxy.delivery_failed"} {
 		t.Run(scenario, func(t *testing.T) {
 			t.Setenv(httpproxy.EnvHeaderTimeout, "500ms")
 			env := testenv.New(t)
@@ -43,7 +47,7 @@ func TestProxyAudit(t *testing.T) {
 				"target_url":         target.URL,
 				"auth_header":        "Authorization",
 				"auth_value":         "sk-secret",
-				"auth_value_scrub":   false, // the streaming fast path, as the VPA door's inference connection
+				"auth_value_scrub":   scenario == "filtered",
 				"outbound_allowlist": []string{"127.0.0.0/8"},
 			}); err != nil {
 				t.Fatal(err)
@@ -68,19 +72,27 @@ func TestProxyAudit(t *testing.T) {
 			req := httptest.NewRequest(http.MethodGet, "/proxy/llm/search?q=privateWords", nil).WithContext(ctx)
 			req.Header.Set("Authorization", "Bearer "+tok.PlaintextToken)
 			out := httptest.NewRecorder()
-			if scenario == "disconnect" {
+			if scenario == "disconnect" || scenario == "filtered" {
 				func() {
 					defer func() {
 						if recover() != http.ErrAbortHandler {
 							t.Fatal("expected interrupted delivery")
 						}
 					}()
-					router.Handler().ServeHTTP(disconnectedWriter{out}, req)
+					var writer http.ResponseWriter = disconnectedWriter{out}
+					if scenario == "filtered" {
+						writer = failedWriter{out}
+					}
+					router.Handler().ServeHTTP(writer, req)
 				}()
 			} else {
 				router.Handler().ServeHTTP(out, req)
 			}
-			if scenario == "complete" || scenario == "disconnect" {
+			if scenario == "filtered" {
+				if out.Body.Len() != 0 {
+					t.Fatal("failed write delivered bytes")
+				}
+			} else if scenario == "complete" || scenario == "disconnect" {
 				if out.Body.String() != "complete" {
 					t.Fatal("upstream answer missing")
 				}

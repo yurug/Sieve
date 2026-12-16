@@ -844,7 +844,10 @@ func (p *ProxyConnector) ProxyHTTP(w http.ResponseWriter, r *http.Request, proxy
 	w.Header().Set("Content-Length", fmt.Sprintf("%d", len(respBody)))
 	setUpstreamTLSHeaders(w.Header(), resp)
 	w.WriteHeader(resp.StatusCode)
-	w.Write(respBody)
+	// Headers are committed. Abort the relay if the filtered body did not reach the caller.
+	if n, err := w.Write(respBody); err != nil || n != len(respBody) {
+		return "", overridden, ErrDelivery
+	}
 	return filterSummary, overridden, nil
 }
 
